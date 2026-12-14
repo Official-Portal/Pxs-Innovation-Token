@@ -508,6 +508,10 @@ h1,h2,h3{font-weight:700;letter-spacing:-.02em}
 .chat-note{min-height:1em;color:#ffc86b;margin:0}
 .fab-human{position:fixed;right:16px;bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:70;border:1px solid rgba(56,214,255,.45);background:linear-gradient(180deg,rgba(56,214,255,.28),rgba(56,214,255,.1));color:#e6f8ff;font-weight:700;font-size:12px;letter-spacing:.06em;border-radius:999px;padding:11px 16px;box-shadow:0 12px 28px -12px rgba(56,214,255,.6);cursor:pointer}
 @media (min-width:1100px){.fab-human{bottom:24px;right:28px}}
+@media (max-width:1099px){.fab-human{padding:8px 14px;font-size:11px}}
+body.help-tab .fab-human{display:none}
+#page .row{flex-wrap:wrap;gap:8px}
+#page .head .sim{white-space:nowrap}
 /* ===== end live support ===== */
 
 /* ===== Wallet dashboard ===== */
@@ -1174,6 +1178,27 @@ function renderWallet() {
   setText('txEmpty', w && rows.length === 0 ? 'No recorded transactions yet. Rewards appear here once they are credited.' : (w ? '' : 'Transactions are unavailable right now.'));
   setText('mTotal', w ? f(w.bySource.mining) : '—');
 }
+// Same recorded rows as the Home screen, loaded from the server. Nothing is invented here.
+async function loadTransactions() {
+  const body = document.getElementById('txBody');
+  if (!body) return;
+  try {
+    const w = await api('/wallet');
+    const rows = w.recent || [];
+    body.replaceChildren(...rows.map(t => {
+      const tr = document.createElement('tr');
+      const cells = [
+        new Date(t.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        t.type, '+' + f(t.amount) + ' PXS', t.status, t.reference
+      ];
+      cells.forEach(text => { const td = document.createElement('td'); td.textContent = text; tr.append(td); });
+      return tr;
+    }));
+    setText('txEmpty', rows.length ? '' : 'No recorded transactions yet. Rewards appear here once they are credited.');
+  } catch (e) {
+    setText('txEmpty', 'Transactions are unavailable right now.');
+  }
+}
 function tickHome() {
   if (!document.getElementById('wAvail')) { clearInterval(homeTimer); homeTimer = null; return; }
   const u = S.user || {};
@@ -1196,7 +1221,10 @@ function tickHome() {
   setText('dState', ready ? 'Available' : 'Not yet');
   setText('dNext', ready ? 'Claim available now' : 'Next claim in ' + hms((nextDailyMs - now) / 1000));
   const btn = document.getElementById('dBtn');
-  if (btn) btn.disabled = !ready || !!S.pending;
+  if (btn) {
+    btn.disabled = !ready || !!S.pending;
+    btn.textContent = ready ? 'Claim Now' : 'Claim in ' + hms((nextDailyMs - now) / 1000);
+  }
 }
 function start(d) {
   S.token = d.token || S.token;
@@ -1260,6 +1288,8 @@ function show(tab) {
   $('page').innerHTML = banner + VIEWS[tab]();
   if (tab === 'help') loadChat();
   if (tab === 'home') loadHome();
+  if (tab === 'transactions') loadTransactions();
+  document.body.classList.toggle('help-tab', tab === 'help');
   const slot = $('vslot');
   if (slot) {
     slot.appendChild(video);
@@ -1376,7 +1406,7 @@ const VIEWS = {
       <section class="card">
         <div class="row"><span class="label">Mining overview</span><span class="pill off" id="mStatus">Idle</span></div>
         <div class="w-two"><div class="w-ring" id="mBar"><div class="w-ring-c"><b id="mPct">0%</b><small>Progress</small></div></div>
-          <div><div class="sub">Next claim</div><div class="w-count" id="mNext">—</div><div class="sub">Total mined <b id="mTotal">—</b> PXS</div></div></div>
+          <div><div class="sub">Next claim</div><div class="w-count" id="mNext">—</div><div class="sub">Mining total <b id="mTotal">—</b> PXS</div></div></div>
         <button class="btn-blue w-full" type="button" onclick="show('mining')">View Mining Details</button>
       </section>
       <section class="card">
@@ -1591,10 +1621,9 @@ const VIEWS = {
   transactions: () => `
     <h1 class="page-title">Transactions</h1>
     <div class="page-narrow">
-      <section class="card empty">
-        <img class="tile" src="assets/icons/history.webp" alt="">
-        <b>No transactions yet</b>
-        <p class="sub">Rewards and transfers will appear here once the PXS backend is connected.</p>
+      <section class="card">
+        <div class="w-tx-wrap"><table class="w-tx"><thead><tr><th>Date and time</th><th>Type</th><th>Amount</th><th>Status</th><th>Reference</th></tr></thead><tbody id="txBody"></tbody></table></div>
+        <p class="sub" id="txEmpty">Loading…</p>
       </section>
     </div>`,
 
