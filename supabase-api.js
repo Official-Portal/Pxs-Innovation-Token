@@ -1,9 +1,12 @@
-// Supabase-backed API mode. Enable by setting SUPABASE_URL,
-// SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY in the server environment.
+// Supabase-backed API mode (Project A: identity). Enabled when SUPABASE_A_URL,
+// SUPABASE_A_PUBLISHABLE_KEY and SUPABASE_A_SECRET_KEY are set.
 // The secret key is used only by this server and is never sent to the browser.
 const { isLimited, recordFail, clearFails, loginKey } = require('./limiter');
 const CONFIG = require('./config');
 const BOT = require('./support-bot');
+
+// Profile flags a user may choose. '' means "initial only". Must match the frontend FLAG_CODES.
+const FLAG_CODES = ['', 'PH', 'US', 'JP', 'ID', 'DE', 'FR', 'IT', 'IE', 'NG', 'AE'];
 
 const json = async (url, options = {}) => {
   const response = await fetch(url, options);
@@ -32,14 +35,15 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
     try { return m ? decodeURIComponent(m[1]) : ''; } catch { return ''; }
   };
   const cookieHeaders = s => ({ 'Set-Cookie': s && s.refresh_token ? cookieFor(s.refresh_token) : clearCookie });
+  // Supabase publishable keys identify the app; a real user access token is the Bearer credential.
   const authHeaders = (key, token) => ({
     apikey: key,
-    Authorization: `Bearer ${token || key}`,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     'Content-Type': 'application/json'
   });
-  const adminHeaders = () => ({
-    ...authHeaders(secretKey)
-  });
+  // Modern sb_secret_* keys are not JWTs. Send them only as apikey, never as Authorization: Bearer.
+  const serverKeyHeaders = key => ({ apikey: key, 'Content-Type': 'application/json' });
+  const adminHeaders = () => serverKeyHeaders(secretKey);
   const rest = async (table, query = '') => json(`${base}/rest/v1/${table}${query}`, { headers: adminHeaders() });
   const adminPatch = async (table, query, body) => json(`${base}/rest/v1/${table}${query}`, {
     method: 'PATCH', headers: { ...adminHeaders(), Prefer: 'return=representation' }, body: JSON.stringify(body)
@@ -47,6 +51,19 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
   const adminPost = async (table, body) => json(`${base}/rest/v1/${table}`, {
     method: 'POST', headers: { ...adminHeaders(), Prefer: 'return=representation' }, body: JSON.stringify(body)
   });
+  // One reset or verification email per address per minute. In-memory: each server instance keeps its own count.
+  const mailLast = new Map();
+  const mailThrottled = (key, ms = 60 * 1000) => {
+    const now = Date.now();
+    if (mailLast.size > 10000) mailLast.clear();
+    if (now - (mailLast.get(key) || 0) < ms) return true;
+    mailLast.set(key, now);
+    return false;
+  };
+  // Best-effort audit trail for sensitive account actions. Recording never blocks the user action.
+  const logEvent = (userId, event, detail = {}) =>
+    adminPost('account_security_events', { user_id: userId, event, detail })
+      .catch(e => console.error('[security-event] not recorded:', e.message));
   const userAuth = async token => {
     if (!token) return null;
     try { return await json(`${base}/auth/v1/user`, { headers: authHeaders(publishableKey, token) }); }
@@ -61,11 +78,11 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
   const rewardsOn = !!(rewards && rewards.url && rewards.secretKey);
   const rewardsRead = (table, query) => {
     if (!rewardsOn) throw exposed(503, 'Rewards are not available right now. Nothing was changed. Try again shortly.');
-    return json(`${rewards.url}/rest/v1/${table}${query}`, { headers: authHeaders(rewards.secretKey) }).catch(e => { throw rewardsError(e); });
+    return json(`${rewards.url.replace(/\/$/, '')}/rest/v1/${table}${query}`, { headers: serverKeyHeaders(rewards.secretKey) }).catch(e => { throw rewardsError(e); });
   };
   const rewardsCall = (name, payload) => {
     if (!rewardsOn) throw exposed(503, 'Rewards are not available right now. Nothing was changed. Try again shortly.');
-    return json(`${rewards.url}/rest/v1/rpc/${name}`, { method: 'POST', headers: authHeaders(rewards.secretKey), body: JSON.stringify(payload) })
+    return json(`${rewards.url.replace(/\/$/, '')}/rest/v1/rpc/${name}`, { method: 'POST', headers: serverKeyHeaders(rewards.secretKey), body: JSON.stringify(payload) })
       .catch(e => { throw rewardsError(e); });
   };
   // A refusal written by the database (e.g. "Next bonus in 5 hours") is shown as-is. Outages are not.
@@ -78,6 +95,7 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
   const userView = async (authUser, token) => {
     const p = await profileFor(authUser.id, token);
     if (!p) throw exposed(503, 'Your PXS profile is still being created. Please try again.');
+    const flagRows = await userRest('user_settings', `?user_id=eq.${encodeURIComponent(authUser.id)}&select=flag_code&limit=1`, token).catch(() => []);
     const id = authUser.id;
     let r = null;
     try {
@@ -92,6 +110,7 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
     } catch { r = null; }   // dashboard still loads; the app shows that rewards are unavailable
     const w = r?.wallet || {};
     return {
+      flagCode: flagRows[0]?.flag_code || '',
       username: p.username || authUser.user_metadata?.username || authUser.email?.split('@')[0] || 'member',
       email: authUser.email || '',
       rewardsAvailable: !!r,
@@ -109,7 +128,14 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
   // Other failures throw, so the caller reports them as server errors.
   const signIn = async (name, password) => {
     const profiles = await rest('profiles', `?username=eq.${encodeURIComponent(name)}&select=id&limit=1`);
-    if (!profiles.length) return null;
+    if (!profiles.length) {
+      // Spend about the same time as a real password check, so response timing does not reveal which usernames exist.
+      await json(`${base}/auth/v1/token?grant_type=password`, {
+        method: 'POST', headers: authHeaders(publishableKey),
+        body: JSON.stringify({ email: `nobody-${crypto.randomUUID()}@pxs.invalid`, password })
+      }).catch(() => {});
+      return null;
+    }
     let authUser;
     try {
       authUser = await json(`${base}/auth/v1/admin/users/${profiles[0].id}`, { headers: authHeaders(secretKey) });
@@ -334,16 +360,21 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
           return response(res, 401, { error: 'Wrong username or password' });
         }
         clearFails(key);
+        logEvent(session.user.id, 'login');
         return response(res, 200, { token: session.access_token, user: await userView(session.user, session.access_token), config: CONFIG }, cookieHeaders(session));
       }
       if (route === 'POST /api/forgot') {
         const email = String(body.email || '').trim().toLowerCase();
-        if (email) await json(`${base}/auth/v1/recover`, { method: 'POST', headers: authHeaders(publishableKey), body: JSON.stringify({ email, redirect_to: appUrl + '/' }) });
+        if (email && !mailThrottled('forgot:' + email)) await json(`${base}/auth/v1/recover`, { method: 'POST', headers: authHeaders(publishableKey), body: JSON.stringify({ email, redirect_to: appUrl + '/' }) });
         return response(res, 200, { ok: true });
       }
       if (route === 'POST /api/logout') {
         if (token) { try { await json(`${base}/auth/v1/logout`, { method: 'POST', headers: authHeaders(publishableKey, token) }); } catch {} }
         return response(res, 200, { ok: true }, { 'Set-Cookie': clearCookie });
+      }
+      // The link-based verify endpoint is retired in Supabase mode: Supabase confirms email itself.
+      if (route === 'POST /api/verify') {
+        return response(res, 410, { error: 'This confirmation link is no longer valid. Log in, or request a new email from the login screen.' });
       }
       // Renew the session from the HttpOnly cookie. Supabase rotates the refresh token on every use.
       if (route === 'POST /api/refresh') {
@@ -363,14 +394,33 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
       const authUser = await userAuth(token);
       if (!authUser) return response(res, 401, { error: 'Please log in' });
       if (route === 'GET /api/me') return response(res, 200, { user: await userView(authUser, token), config: CONFIG });
+      if (route === 'GET /api/settings') {
+        const rows = await userRest('user_settings', `?user_id=eq.${encodeURIComponent(authUser.id)}&select=flag_code,notify_rewards,notify_support&limit=1`, token);
+        const s = rows[0] || {};
+        return response(res, 200, { flagCode: s.flag_code || '', notifyRewards: s.notify_rewards ?? true, notifySupport: s.notify_support ?? true });
+      }
+      if (route === 'POST /api/settings') {
+        const flagCode = String(body.flagCode ?? '');
+        if (!FLAG_CODES.includes(flagCode)) return response(res, 400, { error: 'Choose a flag from the list, or Initial only.' });
+        // RLS lets a user write only their own row. The user id comes from the verified token, never from the browser.
+        await json(`${base}/rest/v1/user_settings?on_conflict=user_id`, {
+          method: 'POST',
+          headers: { ...authHeaders(publishableKey, token), Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ user_id: authUser.id, flag_code: flagCode, updated_at: new Date().toISOString() })
+        });
+        logEvent(authUser.id, 'settings_changed', { field: 'flag_code' });
+        return response(res, 200, { flagCode });
+      }
       if (route === 'POST /api/reset') {
         const password = String(body.password || '');
         if (password.length < 8 || password.length > 128) return response(res, 400, { error: 'Password needs 8-128 characters' });
         await json(`${base}/auth/v1/user`, { method: 'PUT', headers: authHeaders(publishableKey, token), body: JSON.stringify({ password }) });
+        logEvent(authUser.id, 'password_reset');
         return response(res, 200, { ok: true });
       }
       if (route === 'POST /api/resend-verification') {
         if (authUser.email_confirmed_at) return response(res, 200, { ok: true });
+        if (mailThrottled('resend:' + authUser.id)) return response(res, 429, { error: 'Please wait a minute before requesting another email.' });
         await json(`${base}/auth/v1/resend`, { method: 'POST', headers: authHeaders(publishableKey), body: JSON.stringify({ type: 'signup', email: authUser.email, options: { emailRedirectTo: appUrl + '/' } }) });
         return response(res, 200, { ok: true });
       }

@@ -1,3 +1,5 @@
+> **Review note (13 December 2026):** This is a historical deployment handoff written before the latest local code review. Its statements that Project A/Project B were inspected or migrations were applied are prior handoff claims, not independently verified by the current reviewer. The uploaded archive originally omitted `sql/rewards/04_wallet_summary.sql`; that migration has now been added. Before deployment, compare the actual live schema to all four current `sql/rewards/` migrations and verify the wallet-summary function on a staging Project B. Do not infer live status from this document alone.
+
 # Two-project setup: what was done and how to run it
 
 ## Projects

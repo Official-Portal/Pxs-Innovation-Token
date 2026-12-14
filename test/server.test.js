@@ -195,3 +195,20 @@ test('legacy data.json is imported on first start', async () => {
     s.stop();
   }
 });
+
+
+test('production Supabase mode does not initialize local SQLite', () => {
+  const { spawnSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pxs-supabase-no-sqlite-'));
+  try {
+    const script = "process.env.NODE_ENV='production'; process.env.DATA_DIR=process.argv[1]; process.env.APP_URL='https://pxs.example'; process.env.SUPABASE_A_URL='https://a.supabase.co'; process.env.SUPABASE_A_PUBLISHABLE_KEY='sb_publishable_FIXTURE_NOT_A_KEY'; process.env.SUPABASE_A_SECRET_KEY='sb_secret_FIXTURE_NOT_A_KEY'; process.env.SUPABASE_B_URL='https://b.supabase.co'; process.env.SUPABASE_B_SECRET_KEY='sb_secret_FIXTURE_NOT_A_KEY_B'; require('./server');";
+    const result = spawnSync(process.execPath, ['-e', script, dir], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+    assert.strictEqual(result.status, 0, result.stderr || result.stdout);
+    assert.strictEqual(fs.existsSync(path.join(dir, 'pxs.sqlite')), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,75 +1,87 @@
-# PXS Coin — Supabase-ready Node.js app
+# PXS Coin — dual-Supabase Node.js application
 
-## Included
-- Existing single-page PXS Coin frontend, now placed in `public/index.html`.
-- Reference-matched PXS registration artwork, dashboard hero artwork, and optimized official coin logo in `public/assets/`.
-- Node.js backend with an optional Supabase-backed API mode.
-- Existing SQLite API retained as a local compatibility mode if Supabase environment variables are absent.
-- Render blueprint and `.env.example`.
+This repository contains the PXS pre-launch rewards web application. It is a **simulated mining / pre-launch points application**, not a live token wallet. The current architecture uses two Supabase projects:
 
-## Supabase production mode
+- **Project A — Identity:** Supabase Auth, user profiles, email verification, support conversations, support administrator roles and related account data.
+- **Project B — Rewards:** player records, mining sessions, daily claims, referral rewards, reward ledger, audit events and wallet summaries.
+- **Node.js server:** verifies every Project A access token, derives the canonical user UUID from that verified token, and performs privileged Project B operations. Project B secrets never go to the browser.
 
-Set all four variables in the hosting provider's private environment settings:
+The browser has one account and one login. It does not connect directly to Project B.
 
-| Variable | Value |
-|---|---|
-| `SUPABASE_URL` | Your Supabase project URL |
-| `SUPABASE_PUBLISHABLE_KEY` | The active publishable key |
-| `SUPABASE_SECRET_KEY` | Your private `sb_secret_...` key |
-| `APP_URL` | The exact deployed website URL, e.g. `https://your-app.onrender.com` |
+## Current environment variables
 
-**Never** add the secret key to `public/index.html`, a `NEXT_PUBLIC_` variable, Git, or chat.
+Set these in the hosting provider's private environment settings. Do not commit real values or send them in chat.
 
-The app uses Supabase Auth for signup/login/password recovery and the `public` schema for profile, wallet, mining-session and daily-reward data. Mining start/claim and daily rewards call the existing authenticated database RPC functions.
+| Variable | Project | Purpose |
+|---|---|---|
+| `SUPABASE_A_URL` | A | Identity project URL |
+| `SUPABASE_A_PUBLISHABLE_KEY` | A | Public app key; still only used by the server in this implementation |
+| `SUPABASE_A_SECRET_KEY` | A | Server-only elevated key |
+| `SUPABASE_B_URL` | B | Rewards project URL |
+| `SUPABASE_B_SECRET_KEY` | B | Server-only elevated key |
+| `APP_URL` | App | Exact deployed application origin |
+| `NODE_ENV` | App | `production` on Render |
+| `TRUST_PROXY` | App | Set to `1` only when deployed behind the trusted Render proxy |
 
-## Supabase dashboard checklist before production
+`PORT` is supplied by Render; locally it defaults to 3000. See `.env.example` for placeholder values.
 
-1. In **Authentication → URL Configuration**, set Site URL to the deployed `APP_URL`.
-2. Add the deployed `APP_URL` (and local development URL if needed) to Redirect URLs.
-3. Ensure Email provider is enabled and email confirmations are configured. Configure a production SMTP provider before public launch; Supabase's default email service is rate-limited.
-4. The `public` schema is exposed by default. No API settings change is needed.
-5. Keep the `sb_secret_...` key only in Render's private environment variables.
-6. Verify the `handle_new_auth_user` trigger is enabled and the three RPCs exist:
-   `public.start_mining()`, `public.claim_mining()`, `public.claim_daily_reward()`.
+**Important API-key detail:** modern Supabase `sb_secret_...` keys are not JWTs. This application sends them in the `apikey` header only. A real user access token is sent as `Authorization: Bearer <user JWT>`. Do not turn a secret key into a bearer token.
 
-## Deploy to Render
+## Database setup — read before running SQL
 
-1. Push this folder to a private GitHub repository.
-2. In Render, create a **Web Service** from that repository.
-3. Render can use `render.yaml`, or set Build Command `npm install` and Start Command `npm start`.
-4. Add the four environment variables above in Render. Do not paste the secret into source files.
-5. Deploy, then open the service URL.
+This package includes historical single-project migrations under `sql/01_tables.sql` through `sql/05_checks.sql`. They are **not** the current two-project installation sequence. Do not paste those files into Project A or Project B as a batch.
 
-The free Render instance may sleep when idle; choose an always-on plan for a production-facing rewards app.
+### Project A — Identity
+
+The current handover documentation says Project A was previously provisioned and its legacy reward objects were removed. Treat that as a reported prior state, not a live verification by this package. Before applying anything, inspect Project A's actual tables, functions, triggers, policies and data. Do not rerun legacy migrations or `sql/cleanup/01_remove_legacy_rewards_from_identity_project.sql` without a current backup and a reviewed diff.
+
+`sql/06_support.sql` and `sql/07_support_bootstrap.sql` are Project A support setup scripts. Run only if the corresponding objects/bootstrap are not already present. Edit the bootstrap email placeholder to the intended owner account before executing it.
+
+### Project B — Rewards
+
+Apply these files to Project B in order, preferably on a staging project first:
+
+1. `sql/rewards/01_rewards_schema.sql`
+2. `sql/rewards/02_rewards_functions.sql`
+3. `sql/rewards/03_rewards_security.sql`
+4. `sql/rewards/04_wallet_summary.sql`
+
+The fourth migration is included in this reviewed package because `supabase-api.js` calls `rewards_wallet_summary` and the earlier archive did not include its SQL definition. Verify the function and grants in the actual Project B database after applying it.
 
 ## Run locally
 
-Requires Node.js 22.13+.
+Requires Node.js 22.13 or later.
 
 ```sh
 cp .env.example .env
-# Fill in real values locally; do not commit .env
+# Fill placeholders locally. Never commit or upload the real .env.
 npm start
 npm test
 ```
 
-The server reads environment variables from the process environment; use your shell or a local dotenv loader if you want automatic `.env` loading.
+The app reads environment variables from the process environment. For local development, load `.env` using your shell or `node --env-file=.env server.js`.
 
-## Current limitations to resolve before public launch
+## Deploy to Render
 
-- Referral bonus qualification and payout need a dedicated, atomic database function tied to verified email and mining threshold. The current referral table is created on signup, but this package does not yet pay the referral reward.
-- Wallet withdrawal/transfer functionality is not implemented; balances are pre-launch reward points and have no cash value.
-- Transaction history, notifications, admin dashboard and announcements are not yet wired into the frontend.
-- The UI's live mining counter is an estimate; authoritative earnings are calculated by PostgreSQL when the session is claimed.
-- Legacy SQLite accounts are not automatically imported into Supabase Auth. A controlled account migration is required if there are existing users.
-- Verify email confirmation and password recovery end-to-end after configuring Supabase Auth redirect URLs and SMTP.
-- Do not market the simulated pre-launch reward points as blockchain mining or a tradable token.
+The included `render.yaml` defines a Node web service. Connect a **private** Git repository, review the Blueprint before applying it, then set the secrets in Render's Environment page. Render supports setting secrets in its dashboard and applying them to the service at deploy time; do not place secret values in `render.yaml` or source control.
 
-## Frontend status (audited before backend work)
+Before deploying, confirm:
+- The `APP_URL` matches the actual deployed origin exactly.
+- Supabase Auth Site URL and Redirect URLs include the exact origin.
+- Production SMTP is configured and tested for confirmation and recovery emails.
+- Project A and Project B migrations have been verified against the real databases.
+- The service health endpoint and deployed browser flows have been tested.
 
-- Home screen panels marked **Simulated** or **Sample** (hash power, mining graph, network stats, live hash stream, system usage, recent activity) are animated sample data for the design. They are not real earnings and must be replaced with backend data before launch.
-- Real data on screen: balance, mining status, mining progress and time remaining, daily reward, referral count.
-- Boost Mining, Support and PXS Community are disabled placeholders until those features exist.
-- Verified on 320, 390, 426, 768, 1024, 1366 and 1536 px widths: no horizontal overflow, no page errors, all tabs render, mining start/stop, daily claim, logout, unverified banner and resend all work.
-- Not yet tested: a real iPhone or Android WebView, and the Supabase mode in a browser (only API unit tests cover it).
-- Content-Security-Policy still allows inline scripts and styles (`'unsafe-inline'`). Tightening it requires moving the inline script and styles into separate files.
+The Render blueprint currently selects a paid `starter` plan. Review the selected plan and price in your Render account before applying it.
+
+## Product and security boundaries
+
+- Mining is a time-based simulator. It is not proof-of-work and does not represent real blockchain mining.
+- PXS shown in the app is a pre-launch reward balance, not an issued ERC-20 token, cash, or a guaranteed asset.
+- Send, Receive, Swap and Stake remain locked until separately implemented, security-reviewed and approved.
+- No token price, exchange listing, transaction hash, partnership, audit, or government endorsement may be invented.
+- KYC is not required for the free simulator by default. Reassess legal obligations before introducing real transfers, custody, exchange or other regulated services.
+
+## Verification status
+
+The local automated suite in the reviewed package passes (see `docs/INDEPENDENT_REVIEW_2026-12-13.md`). This does **not** establish that live Supabase migrations have been applied, that Render is deployed correctly, or that a 5,000-user load target is met. Those require real staging and browser tests.

@@ -82,8 +82,9 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const TOKEN_KEY = 'pxs';
-let token = localStorage.getItem(TOKEN_KEY) || '';
+// Remove any token saved by an earlier version. The admin token now lives only in memory.
+try { localStorage.removeItem('pxs'); } catch (e) {}
+let token = '';
 let role = null, all = [], current = null, timer = null;
 
 // Build DOM nodes only: user text is never inserted as HTML.
@@ -107,7 +108,7 @@ async function renew() {
     if (!r.ok) return false;
     const d = await r.json();
     if (!d.token) return false;
-    token = d.token; localStorage.setItem(TOKEN_KEY, token);
+    token = d.token;
     return true;
   } catch { return false; }
 }
@@ -126,7 +127,7 @@ async function api(path, body, retried = false) {
 function fmt(ts) { return ts ? new Date(ts).toLocaleString() : ''; }
 
 async function start() {
-  if (!token) { $('gate').textContent = 'Sign in to PXS in the app first, then reload this page.'; return; }
+  if (!token && !(await renew())) { $('gate').textContent = 'Sign in to PXS in the app first, then reload this page.'; return; }
   try {
     const me = await api('/admin/support/me');
     role = me.role;
