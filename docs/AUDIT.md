@@ -1,48 +1,55 @@
-# PXS — Audit (current)
+# PXS — Independent review status (13 December 2026)
 
-## Fixed in this pass
-- Database schema and game functions were missing. Added as paste-ready SQL in `sql/` (run in order, see `sql/00_README.md`).
-- The SQL trigger used a function outside the search path. Changed to a built-in function.
-- Reward settings were duplicated in `server.js` and `supabase-api.js`. Moved to one file, `config.js`.
-- Three unused images (about 3 MB) removed.
-- An empty CSS rule removed.
-- Community and Help & Support screens were missing. Community is a labelled mock; Help uses true facts only.
-- The disabled Support item is replaced by a working Help & Support page.
-- Earlier fixes still in place: side menu closes after navigation; bottom navigation respects the phone's safe area; the login and form accessibility items; the contrast of placeholder text.
+This file supersedes earlier audit summaries in this repository. It distinguishes changes made in the local reviewed copy from items that have not been verified against the owner's live Supabase or Render services.
 
-## Open — backend (must close before launch)
-| # | Severity | Item |
+## Verified in this local review
+
+- `npm test`: **65 tests passed, 0 failed** using Node.js 22.16.0.
+- `node --check server.js` and `node --check supabase-api.js`: passed.
+- Production Supabase mode no longer initializes or migrates local SQLite. SQLite remains for local/legacy development mode.
+- Browser access tokens are now held in memory rather than stored in `localStorage`; session restoration uses the HttpOnly refresh-token cookie.
+- The app now enables HSTS when its configured `APP_URL` is HTTPS (or when `HTTPS=1` is explicitly set).
+- Modern Supabase `sb_secret_...` keys are sent as `apikey` only. They are not sent as `Authorization: Bearer` credentials. User access JWTs continue to be sent as Bearer tokens.
+- Added `sql/rewards/04_wallet_summary.sql`, the Project B function required by `GET /api/wallet` and missing from the source archive.
+- Updated the main README and SQL setup guide to distinguish Project A (identity/support) from Project B (rewards), and to flag old single-project migrations as historical.
+
+## Open items — must be resolved before public production launch
+
+| Priority | Item | Why it matters / required next step |
 |---|---|---|
-| 1 | High | SQL has not been run on a real database. Run on staging first. |
-| 2 | Done in config | `TRUST_PROXY=1` and `NODE_ENV=production` now set in render.yaml. Confirm the client IP on Render. |
-| 3 | Done (tested against a fake Supabase only) | Refresh token now stored in an HttpOnly, SameSite=Strict cookie on /api; `/api/refresh` rotates it; the app renews once on 401. NOT yet tested against a live Supabase project. |
-| 4 | High | Password-reset and resend-verification emails have no per-address throttle in Supabase mode. |
-| 5 | Done | Production refuses to start without Supabase credentials and APP_URL. SQLite is dev-only. |
-| 6 | Medium | Referrals have no anti-abuse checks (one person can create several accounts). Add device or IP checks before paying out. |
-| 7 | Medium | Registration reveals whether a username or email exists. |
-| 8 | Medium | Session token is in localStorage, and the CSP allows inline scripts. Move scripts out, tighten the CSP. |
-| 9 | Medium | Password reset does not revoke other sessions in Supabase mode. |
-| 10 | Low | Static fallback could expose source files if `public/` is missing. |
-| 11 | Low | HSTS is not sent in production (`HTTPS=1` not set). |
+| Critical | Live Supabase verification | This review could not connect to the owner's projects. Verify key types, schema, roles, grants, migrations, Auth settings, and real end-to-end flows in staging. |
+| Critical | SQL execution | The newly added wallet-summary migration was statically reviewed but not executed against PostgreSQL. Apply and test it on Project B staging before production. |
+| High | Content Security Policy | `script-src` still allows `unsafe-inline`, because the page contains inline scripts and event handlers. Refactor those into external scripts/event listeners, then remove `unsafe-inline`. |
+| High | Shared rate limiting | Login and support throttles are in-memory and per-instance. Use a shared store or database-backed rate-limit mechanism before horizontal scaling. |
+| High | Recovery/email throttling | Supabase-mode forgot-password and resend-verification routes need application-level IP/account throttling and abuse monitoring. |
+| High | Referral reconciliation/abuse | If Project B is unavailable during signup, player/referral provisioning is deferred; a durable reconciliation job and anti-abuse checks are needed before referral rewards are meaningful. |
+| High | Browser/device verification | No real-browser matrix was run in this review. Test mobile and desktop, signup, email confirmation, session refresh, logout, support handoff, and empty/error/loading states. |
+| High | Load testing | No 5,000-user or concurrent-claim test was run. Do not claim a capacity target until realistic load tests pass and Supabase/Render metrics support it. |
+| Medium | MFA/passkeys | TOTP MFA and passkeys are not implemented in this package. Require MFA for administrators before production support operations. |
+| Medium | Password reset session revocation | Confirm whether password reset revokes all other sessions in the live Supabase configuration; implement explicit revocation if required by the chosen recovery policy. |
+| Medium | Account enumeration | Registration currently may reveal whether a username/email exists. Review error behavior and abuse controls. |
+| Medium | Referral/self-referral abuse | Add sensible device/IP velocity checks, abuse review and a policy for shared households/networks without automatically punishing legitimate users. |
+| Medium | Admin bootstrap and recovery | Verify the owner admin is provisioned securely, role changes are audited, and lost-admin recovery is documented. |
+| Low | Service plan/cost | `render.yaml` selects the `starter` plan. Confirm current Render price and resource needs in the owner's account before applying the Blueprint. |
 
-## Open — product and legal decisions
-- Name: keep "PXS Coin" or use "PXS" with "Pre-launch rewards". Recommended: "PXS" plus the descriptor. A "Token" name needs legal and trademark review.
-- Whitepaper: legal review before it is public (the document describes a token that does not yet exist).
-- The emblem on the coin resembles the Great Seal of the United States. Trademark review recommended.
-- Pax Silica name: confirm the right to use it.
-- Icon set: the grid icons are raster images. Decide whether to redraw them as SVG.
-- Font: Google Fonts are allowed in the policy for now. Self-hosting Inter is better once the font files are available.
+## Not included / not enabled
 
-## Open — frontend
-- Loading and error states are not built.
-- Desktop layout and install/offline behaviour are untested in a real browser.
-- Mock screens (Community) must be replaced or removed before launch.
-- Account-level flag: the flag is saved on the device until the backend stores profiles.
+- KYC vendor integration or identity-document collection.
+- TOTP MFA or passkeys.
+- External wallet connection or real-token transfers.
+- Send, Receive, Swap and Stake; these must remain locked/coming soon.
+- Mainnet deployment, token issuance, price feeds or exchange listings.
+- A third-party security audit or penetration test.
 
-## Tests performed in this pass
-- Backend unit tests: 25 of 25 pass (17 existing, 8 for session renewal).
-- Backend unit tests: 17 of 17 pass.
-- JavaScript syntax check on the app and the service worker; the manifest is valid JSON.
-- New screens run in Node with new and active accounts: no unrendered values.
-- SQL structure check (block and bracket balance). This is NOT a database test.
-- Not performed: browser rendering, device testing, database execution, load or penetration testing.
+## Important architecture and product boundaries
+
+- Project A is the identity/support project; Project B is the rewards database. The browser must not connect directly to Project B or receive either project secret key.
+- The backend derives the Project B player ID from the verified Project A access token; never accept a browser-supplied player ID or reward amount.
+- Mining is a time-based simulator, not proof-of-work.
+- PXS displayed in the application is a pre-launch reward balance, not an issued token, money, or a guaranteed asset.
+- Do not claim affiliation with or endorsement by the official U.S.-led Pax Silica initiative.
+- Do not invent prices, token supply, audit status, partnerships, listings, transaction hashes, or government approval.
+
+## Limits of this review
+
+This was a local source-code and test review of the uploaded ZIP. It was **not** a live penetration test or an audit of the hosted services. The environment did not expose callable Supabase or Render project operations during this review, and no production credentials were requested. `psql` and Docker were not available, so the new SQL function was not executed locally. Live Supabase migrations, Render deployment, SMTP, browser rendering, concurrent-load behavior, and real-user flows remain unverified.

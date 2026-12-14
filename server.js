@@ -12,7 +12,7 @@ const DATA_DIR = process.env.DATA_DIR || __dirname;
 const DB_FILE = path.join(DATA_DIR, 'pxs.sqlite');
 const LEGACY_JSON = path.join(DATA_DIR, 'data.json');   // migrated automatically on first run
 const PUBLIC_DIR = fs.existsSync(path.join(__dirname, 'public', 'index.html')) ? path.join(__dirname, 'public') : __dirname;
-const HTTPS = process.env.HTTPS === '1';                // only when served over HTTPS (adds HSTS)
+const HTTPS = process.env.HTTPS === '1' || APP_URL.startsWith('https://'); // Render terminates TLS at its trusted proxy
 
 const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
 const SESSION_TTL = 30 * DAY;
@@ -57,8 +57,13 @@ const SECURITY = {
 };
 
 // ---------- Database ----------
-const db = new DatabaseSync(DB_FILE);
-db.exec(`
+// Supabase mode must not create or migrate a local SQLite database.
+// SQLite exists only for explicit local/legacy development mode.
+let db = null;
+let q = null;
+if (!SUPABASE_API) {
+  db = new DatabaseSync(DB_FILE);
+  db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS users (
@@ -87,7 +92,7 @@ db.exec(`
   );
 `);
 
-const q = {
+  q = {
   countUsers: db.prepare('SELECT COUNT(*) AS n FROM users'),
   userByName: db.prepare('SELECT * FROM users WHERE username = ?'),
   userByEmail: db.prepare('SELECT * FROM users WHERE email = ?'),
@@ -103,7 +108,8 @@ const q = {
   tokenByHash: db.prepare('SELECT * FROM auth_tokens WHERE token_hash = ? AND kind = ?'),
   delToken: db.prepare('DELETE FROM auth_tokens WHERE token_hash = ?'),
   delExpiredTokens: db.prepare('DELETE FROM auth_tokens WHERE exp < ?')
-};
+  };
+}
 
 const tx = fn => {
   db.exec('BEGIN IMMEDIATE');
@@ -133,14 +139,16 @@ const migrateLegacy = () => {
   fs.renameSync(LEGACY_JSON, LEGACY_JSON + '.migrated');
   console.log(`Migrated ${users.length} users from data.json. Old sessions were cleared; users log in again.`);
 };
-migrateLegacy();
+if (!SUPABASE_API) {
+  migrateLegacy();
 
-// Periodic cleanup of expired sessions and tokens
-setInterval(() => {
-  const now = Date.now();
-  q.delExpiredSessions.run(now);
-  q.delExpiredTokens.run(now);
-}, HOUR).unref();
+  // Periodic cleanup of expired sessions and tokens in local compatibility mode only.
+  setInterval(() => {
+    const now = Date.now();
+    q.delExpiredSessions.run(now);
+    q.delExpiredTokens.run(now);
+  }, HOUR).unref();
+}
 
 // ---------- Crypto helpers ----------
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');

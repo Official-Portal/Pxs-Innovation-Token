@@ -100,6 +100,16 @@ test('the Project B secret key is only ever sent to Project B, and the A key onl
   }
 });
 
+test('modern Supabase secret keys are sent only in apikey, never as Bearer JWTs', async () => {
+  const calls = fake({ activeSession: true });
+  await call(api(), 'POST', '/api/mine');
+  const privileged = calls.filter(c => c.apikey === A_SECRET || c.apikey === B_SECRET);
+  assert.ok(privileged.length > 0, 'privileged server-key requests were made');
+  for (const c of privileged) {
+    assert.strictEqual(c.auth, '', 'sb_secret keys are not JWT bearer tokens');
+  }
+});
+
 test('the dashboard reads balances from Project B, filtered to the verified player', async () => {
   const calls = fake();
   const res = await call(api(), 'GET', '/api/me');
