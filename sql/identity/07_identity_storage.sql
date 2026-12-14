@@ -24,14 +24,19 @@ drop policy if exists "own settings read"   on public.user_settings;
 drop policy if exists "own settings insert" on public.user_settings;
 drop policy if exists "own settings update" on public.user_settings;
 
+drop policy if exists "own settings read" on public.user_settings;
 create policy "own settings read" on public.user_settings
   for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "own settings insert" on public.user_settings;
 create policy "own settings insert" on public.user_settings
   for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists "own settings update" on public.user_settings;
 create policy "own settings update" on public.user_settings
   for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
+-- Start from zero privileges for both browser roles, then grant only what the policies allow.
 revoke all on public.user_settings from anon;
+revoke all on public.user_settings from authenticated;
 grant select, insert, update on public.user_settings to authenticated;
 
 -- ---------- 2. Account security events -------------------------------
@@ -62,6 +67,7 @@ grant select on public.account_security_events to authenticated;
 -- profiles: one SELECT policy covering owner and support admins.
 drop policy if exists "own profile" on public.profiles;
 drop policy if exists "support admin reads profiles" on public.profiles;
+drop policy if exists "profile read own or support admin" on public.profiles;
 create policy "profile read own or support admin" on public.profiles
   for select to authenticated
   using (id = (select auth.uid()) or (select public.is_support_admin()));
@@ -74,6 +80,7 @@ create policy "own role" on public.support_admin_roles
 -- support_conversations: one SELECT policy
 drop policy if exists "own conversations" on public.support_conversations;
 drop policy if exists "admin reads conversations" on public.support_conversations;
+drop policy if exists "conversation read own or support admin" on public.support_conversations;
 create policy "conversation read own or support admin" on public.support_conversations
   for select to authenticated
   using (user_id = (select auth.uid()) or (select public.is_support_admin()));
@@ -81,6 +88,7 @@ create policy "conversation read own or support admin" on public.support_convers
 -- support_messages: one SELECT policy (internal notes stay hidden from users)
 drop policy if exists "own messages" on public.support_messages;
 drop policy if exists "admin reads messages" on public.support_messages;
+drop policy if exists "message read own or support admin" on public.support_messages;
 create policy "message read own or support admin" on public.support_messages
   for select to authenticated
   using (

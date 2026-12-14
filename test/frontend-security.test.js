@@ -7,7 +7,8 @@ const path = require('node:path');
 test('browser access token is held in memory, not localStorage', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.match(html, /const S = \{ token: ''/);
-  assert.doesNotMatch(html, /localStorage\.(?:getItem|setItem|removeItem)\(['"]pxs['"]\)/);
+  // The legacy 'pxs' token may be removed (see legacy-storage-fixes.test.js) but never read or written.
+  assert.doesNotMatch(html, /localStorage\.(?:getItem|setItem)\(['"]pxs['"]\)/);
   assert.match(html, /await refreshSession\(\)/);
 });
 

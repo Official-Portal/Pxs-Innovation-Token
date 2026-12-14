@@ -7,6 +7,7 @@
 The handover notes report that Project A already contains Auth, profiles and support, and that unused reward tables/functions were removed. Inspect the actual live database before running SQL. Never rerun `sql/cleanup/01_remove_legacy_rewards_from_identity_project.sql` without a backup, a current object/row-count check and explicit approval.
 
 - `06_support.sql`: support tables, RLS and role-checked support functions. Apply only if those objects are not already present.
+- `07_identity_storage.sql` (in `sql/identity/`): account settings (`user_settings`, including the profile flag), the server-written `account_security_events` log, and performance fixes for RLS and foreign-key indexes. **Run after `06_support.sql`.** It depends on the support helper functions `is_support_admin()` and `support_role()` created there, so it fails if they are missing. It shares the `07` number with the bootstrap file below but does not depend on it, so the two can run in either order.
 - `07_support_bootstrap.sql`: creates the initial SUPER_ADMIN for the email explicitly inserted in the script. Replace the placeholder with the owner's confirmed account email; do not leave a placeholder.
 
 ## Project B — Rewards

@@ -1083,8 +1083,17 @@ function start(d) {
   show('home');
 }
 
+// Auth tokens are held in memory and renewed from the HttpOnly refresh cookie.
+// Remove the legacy 'pxs' token that earlier builds saved in localStorage. Other keys are left alone.
+function clearLegacyToken() {
+  try { localStorage.removeItem('pxs'); } catch (e) { /* storage unavailable */ }
+}
+clearLegacyToken();
+
 async function logout() {
   try { if (S.token) await api('/logout', {}); } catch { /* clear locally anyway */ }
+  S.token = ''; S.user = null;
+  clearLegacyToken();
   location.reload();
 }
 
