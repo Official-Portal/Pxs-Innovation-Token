@@ -1,7 +1,7 @@
-# PXS Coin — Goals and plan
+# PXS Innovation Token — Goals and plan
 
 ## What we are building
-A premium, mobile-first hybrid web app (installable PWA) for the PXS Coin pre-launch rewards
+A premium, mobile-first hybrid web app (installable PWA) for the PXS Innovation Token pre-launch rewards
 programme and the wider PXS ecosystem. It keeps the approved theme (dark navy, cyan, green) and
 the approved coin art.
 

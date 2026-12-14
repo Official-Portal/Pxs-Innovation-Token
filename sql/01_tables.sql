@@ -1,4 +1,4 @@
--- 01_tables.sql — core tables for PXS Coin pre-launch rewards
+-- 01_tables.sql — core tables for PXS Innovation Token pre-launch rewards
 create extension if not exists pgcrypto;
 
 -- Reward settings (single row). Mirrors config.js.

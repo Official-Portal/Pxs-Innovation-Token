@@ -1,4 +1,4 @@
-# PXS Coin — dual-Supabase Node.js application
+# PXS Innovation Token — dual-Supabase Node.js application
 
 This repository contains the PXS pre-launch rewards web application. It is a **simulated mining / pre-launch points application**, not a live token wallet. The current architecture uses two Supabase projects:
 
