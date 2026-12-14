@@ -48,18 +48,23 @@ function call(h, method, path, { body = {}, cookie = '', token = '' } = {}) {
   return h(req, res, new URL('https://app.test' + path), body, token).then(() => res);
 }
 
+function assertRefreshCookieResponse(res, refreshToken) {
+  const cookie = res.headers['Set-Cookie'];
+  assert.match(cookie, new RegExp(`^pxs_rt=${refreshToken};`));
+  assert.match(cookie, /(?:^|;\s*)HttpOnly(?:;|$)/);
+  assert.match(cookie, /(?:^|;\s*)SameSite=Strict(?:;|$)/);
+  assert.match(cookie, /(?:^|;\s*)Path=\/api(?:;|$)/);
+  assert.strictEqual(res.data.refresh_token, undefined, 'refresh token must not be in the JSON body');
+  assert.ok(!JSON.stringify(res.data).includes(refreshToken), 'refresh token must not appear anywhere in the JSON body');
+}
+
 test('login returns the access token and puts the refresh token only in an HttpOnly cookie', async () => {
   fake();
   const res = await call(handler(), 'POST', '/api/login', { body: { username: 'alice', password: 'right-pass' } });
   assert.strictEqual(res.status, 200);
   assert.strictEqual(res.data.token, 'access-1');
-  assert.strictEqual(res.data.refresh_token, undefined, 'refresh token must not reach page scripts');
-  const c = res.headers['Set-Cookie'];
-  assert.match(c, /^pxs_rt=rt-1;/);
-  assert.match(c, /HttpOnly/);
-  assert.match(c, /SameSite=Strict/);
-  assert.match(c, /Path=\/api/);
-  assert.match(c, /; Secure/, 'Secure flag must be set on https');
+  assertRefreshCookieResponse(res, 'rt-1');
+  assert.match(res.headers['Set-Cookie'], /; Secure/, 'Secure flag must be set on https');
 });
 
 test('the Secure flag is left off on plain http (local development)', async () => {
@@ -74,7 +79,7 @@ test('refresh with a valid cookie issues a new access token and rotates the cook
   assert.strictEqual(res.status, 200);
   assert.strictEqual(res.data.token, 'access-2');
   assert.strictEqual(res.data.user.username, 'alice');
-  assert.match(res.headers['Set-Cookie'], /^pxs_rt=rt-2;/, 'refresh token must rotate');
+  assertRefreshCookieResponse(res, 'rt-2');
   const sent = calls.find(c => c.url.includes('grant_type=refresh_token'));
   assert.ok(sent, 'refresh must call Supabase');
   assert.strictEqual(JSON.parse(sent.body).refresh_token, 'rt-1');

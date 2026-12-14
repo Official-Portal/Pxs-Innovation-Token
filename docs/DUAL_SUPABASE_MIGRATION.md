@@ -59,4 +59,4 @@ The server refuses to start in production if any of these are missing.
 - Login throttling and rate limits are in memory, per instance. A shared store is needed before scaling beyond one instance.
 - Passkeys are not implemented and not verified as supported.
 - Project A's old reward tables remain until you approve their removal.
-- Launch date: config says 27 March 2027 and the brief says 17 March 2027. Not changed.
+- The current config and rewards schema use 27 March 2027. The launch date and final product name require owner confirmation; see `SUPABASE_STATUS.md`.

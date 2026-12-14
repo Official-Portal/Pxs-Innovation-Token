@@ -84,4 +84,4 @@ The Render blueprint currently selects a paid `starter` plan. Review the selecte
 
 ## Verification status
 
-The local automated suite in the reviewed package passes (see `docs/INDEPENDENT_REVIEW_2026-12-13.md`). This does **not** establish that live Supabase migrations have been applied, that Render is deployed correctly, or that a 5,000-user load target is met. Those require real staging and browser tests.
+The automated suite uses local fixtures and mocked Supabase responses. Passing tests do **not** establish that live Supabase migrations have been applied, that Render is deployed correctly, or that a 5,000-user load target is met. Those require real staging and browser tests.

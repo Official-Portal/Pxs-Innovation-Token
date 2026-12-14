@@ -1,7 +1,7 @@
 // Focused checks for three PR #2 review findings:
 // 1. legacy 'pxs' token removed on load and logout, other localStorage keys untouched
 // 2. user_settings grants start from zero privileges (revoke before grant), and the migration is rerunnable
-// 3. the SQL README documents 07_identity_storage.sql after 06_support.sql with its dependency
+// 3. the SQL README documents 08_identity_storage.sql after 06_support.sql with its dependency
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -11,7 +11,7 @@ const vm = require('vm');
 const root = path.join(__dirname, '..');
 const read = p => fs.readFileSync(path.join(root, p), 'utf-8');
 const html = read('public/index.html');
-const sql = read('sql/identity/07_identity_storage.sql');
+const sql = read('sql/identity/08_identity_storage.sql');
 const readme = read('sql/00_README.md');
 
 test('clearLegacyToken removes only the legacy pxs key', () => {
@@ -70,12 +70,12 @@ test('the migration is rerunnable: guarded DDL and every policy is dropped befor
   }
 });
 
-test('the SQL README places 07_identity_storage.sql after 06_support.sql and states its dependency', () => {
+test('the SQL README places 08_identity_storage.sql after 06_support.sql and states its dependency', () => {
   const i06 = readme.indexOf('`06_support.sql`');
-  const i07 = readme.indexOf('`07_identity_storage.sql`');
-  assert.ok(i06 > -1 && i07 > -1, 'both files documented');
-  assert.ok(i07 > i06, '07_identity_storage listed after 06_support');
-  const entry = readme.slice(i07, readme.indexOf('\n', i07));
+  const i08 = readme.indexOf('`08_identity_storage.sql`');
+  assert.ok(i06 > -1 && i08 > -1, 'both files documented');
+  assert.ok(i08 > i06, '08_identity_storage listed after 06_support');
+  const entry = readme.slice(i08, readme.indexOf('\n', i08));
   assert.match(entry, /Run after `06_support\.sql`/);
   assert.match(entry, /is_support_admin\(\)/);
   assert.match(entry, /support_role\(\)/);
