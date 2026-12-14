@@ -517,13 +517,16 @@ h1,h2,h3{font-weight:700;letter-spacing:-.02em}
 .w-unit{font-size:18px;color:#8ff5a8;font-weight:700}
 .w-hero-side{border-left:1px solid rgba(255,255,255,.08);padding-left:18px}
 .w-hero{position:relative;overflow:hidden;isolation:isolate}
-.w-hero .vslot{position:absolute;inset:0;z-index:0;pointer-events:none}
-.w-hero .vslot video{width:100%;height:100%;object-fit:cover;opacity:.6;-webkit-mask-image:none;mask-image:none}
-.w-hero .vslot::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(7,14,24,.96) 0%,rgba(7,14,24,.72) 50%,rgba(7,14,24,.4) 100%)}
+/* Desktop: the loop sits in the right half of the card, so the 16:9 coin is cropped only at the sides. */
+.w-hero{min-height:240px}
+.w-hero .vslot{position:absolute;top:0;right:0;bottom:0;left:auto;width:56%;z-index:0;pointer-events:none}
+.w-hero .vslot video{width:100%;height:100%;object-fit:cover;object-position:50% 40%;opacity:.85;-webkit-mask-image:none;mask-image:none}
+.w-hero .vslot::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(7,14,24,.97) 0%,rgba(7,14,24,.75) 28%,rgba(7,14,24,.15) 100%)}
 .w-hero>.w-hero-main,.w-hero>.w-hero-side,.w-hero>.w-disclaimer{position:relative;z-index:1}
 @media (max-width:640px){
-  .w-hero .vslot{top:0;bottom:auto;height:170px}
-  .w-hero .vslot video{height:170px}
+  .w-hero{min-height:0}
+  .w-hero .vslot{top:0;right:0;left:0;bottom:auto;width:auto;height:170px}
+  .w-hero .vslot video{height:170px;object-position:50% 45%}
   .w-hero .vslot::after{background:linear-gradient(180deg,rgba(7,14,24,.2),rgba(7,14,24,.96) 170px)}
   .w-hero>.w-hero-main{padding-top:110px}
 }
