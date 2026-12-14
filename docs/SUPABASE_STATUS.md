@@ -36,5 +36,8 @@ Do not read, print or copy secret key values as part of routine verification. Ch
 
 ## Open decisions
 
-- **Product name:** Options are to keep “PXS Coin” or use “PXS” with “pre-launch rewards” as the descriptor. Recommendation: keep the current wording provisional and get owner/legal approval before public launch; do not imply an issued token.
-- **Launch date:** The current config and rewards schema both use `2027-03-27`. Confirm whether that date is final or should be changed; recommendation: retain the synchronized current date until the owner decides.
+- **Generic registration errors:** Options: keep specific “username/email already used” responses, or return one generic registration failure while keeping useful validation for malformed inputs. Recommendation: use the generic response for duplicate-account outcomes and log diagnostic details privately, to reduce account enumeration.
+- **Referral payout anti-abuse:** Options: no device/IP checks, strict device/IP blocking, or velocity/risk signals with review. Recommendation: use device/IP velocity as signals and hold suspicious payouts for review; do not automatically block solely on a shared IP or device.
+- **Remove `unsafe-inline` from CSP:** Options: keep the current policy, use nonces/hashes, or move inline scripts and event handlers into external files (and externalize inline styles if required by the style policy). Recommendation: externalize scripts/handlers, tighten CSP, then verify all flows in a real browser before release.
+- **Passkey support:** Options: defer passkeys, offer them optionally to all users, or pilot them for administrators first. Recommendation: defer implementation until staging auth flows and supported browsers are verified; consider an admin pilot before general availability.
+- **Product name and launch date:** Product-name options: retain “PXS Coin” or use “PXS” with “pre-launch rewards” as the descriptor. Date options: keep the synchronized current value `2027-03-27` or choose a replacement date. Recommendation: make no code change until the owner confirms the final name and date, and do not imply an issued token.

@@ -47,3 +47,22 @@ test('config launch date matches the rewards schema default', () => {
   assert.ok(match, 'reward_config launch_date default exists');
   assert.equal(config.launchDate, match[1]);
 });
+
+test('all requested owner decisions are documented with options and recommendations', () => {
+  const status = fs.readFileSync(path.join(root, 'docs', 'SUPABASE_STATUS.md'), 'utf8');
+  const openDecisions = status.split('## Open decisions\n')[1];
+  assert.ok(openDecisions, 'Open decisions section exists');
+
+  for (const decision of [
+    'Generic registration errors',
+    'Referral payout anti-abuse',
+    'Remove `unsafe-inline` from CSP',
+    'Passkey support',
+    'Product name and launch date'
+  ]) {
+    const line = openDecisions.split('\n').find(entry => entry.includes(`**${decision}:**`));
+    assert.ok(line, `${decision} is listed`);
+    assert.match(line, /options?/i, `${decision} includes options`);
+    assert.match(line, /recommendation:/i, `${decision} includes a recommendation`);
+  }
+});
