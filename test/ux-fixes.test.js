@@ -33,3 +33,18 @@ test('the floating button is hidden on the help screen and is smaller on phones'
 test('the helper badge does not wrap or clip its text', () => {
   assert.match(html, /#page \.head \.sim\{white-space:nowrap\}/);
 });
+
+test('mining screens show only the uncredited session amount', () => {
+  assert.match(html, /const pending = \(\) => hours\(S\.user\) \* S\.config\.rate;/);
+  assert.match(html, /set\('live', el => \{ el\.textContent = fmt3\(pending\(\)\); \}\);/);
+  assert.doesNotMatch(html, /id="live">\$\{fmt3\(total\(\)\)\}/);
+  assert.doesNotMatch(html, /\$\{on \? fmt3\(total\(\)\) : '0\.000'\}/);
+  assert.match(html, /Pending this session/);
+  assert.doesNotMatch(html, /Collected this session/);
+});
+
+test('the transactions loader does not call the local f helper', () => {
+  const loader = html.match(/async function loadTransactions\(\) \{[\s\S]*?\n\}\n/)[0];
+  assert.doesNotMatch(loader, /\bf\(/);
+  assert.match(loader, /fmt3\(t\.amount\)/);
+});
