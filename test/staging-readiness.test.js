@@ -41,6 +41,18 @@ test('documentation avoids stale launch, schema, environment, and wallet claims'
   assert.match(text, /not a cryptocurrency wallet/i);
 });
 
+test('the smoke script and every script use the two-project variable names', () => {
+  const scriptsDir = path.join(root, 'scripts');
+  for (const name of fs.readdirSync(scriptsDir).filter(n => n.endsWith('.js'))) {
+    const text = fs.readFileSync(path.join(scriptsDir, name), 'utf8');
+    assert.doesNotMatch(text, /\bSUPABASE_(?:URL|PUBLISHABLE_KEY|SECRET_KEY)\b/, `${name} uses an obsolete variable name`);
+  }
+  const smoke = fs.readFileSync(path.join(scriptsDir, 'smoke-supabase.js'), 'utf8');
+  for (const required of ['SUPABASE_A_URL', 'SUPABASE_A_SECRET_KEY', 'SUPABASE_B_URL', 'SUPABASE_B_SECRET_KEY']) {
+    assert.match(smoke, new RegExp(`'${required}'`), `smoke test requires ${required}`);
+  }
+});
+
 test('config launch date matches the rewards schema default', () => {
   const schema = fs.readFileSync(path.join(root, 'sql', 'rewards', '01_rewards_schema.sql'), 'utf8');
   const match = schema.match(/launch_date\s+date\s+not null default '(\d{4}-\d{2}-\d{2})'/i);

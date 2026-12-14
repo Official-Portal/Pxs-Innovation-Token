@@ -6,7 +6,8 @@
 // Never prints keys or tokens.
 const { spawn } = require('node:child_process');
 
-const need = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY', 'SMOKE_USERNAME', 'SMOKE_PASSWORD'];
+// Both projects are required. Without the Project A variables the server would silently fall back to local SQLite and the test would check the wrong backend.
+const need = ['SUPABASE_A_URL', 'SUPABASE_A_PUBLISHABLE_KEY', 'SUPABASE_A_SECRET_KEY', 'SUPABASE_B_URL', 'SUPABASE_B_SECRET_KEY', 'SMOKE_USERNAME', 'SMOKE_PASSWORD'];
 const missing = need.filter(k => !process.env[k]);
 if (missing.length) { console.error('Missing: ' + missing.join(', ')); process.exit(2); }
 

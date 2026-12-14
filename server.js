@@ -20,6 +20,8 @@ const VERIFY_TTL = DAY;
 const RESET_TTL = HOUR;
 const RESEND_COOLDOWN = MIN;
 const MAX_BODY = 16 * 1024;
+// Attachments arrive as base64 (about 4/3 of the 2 MB file size). Only that route gets the larger limit.
+const ATTACH_MAX_BODY = 3 * 1024 * 1024; // base64 of a 2 MB file plus JSON overhead
 const { isLimited, recordFail, clearFails, loginKey, LOGIN_WINDOW } = require('./limiter');
 
 // rate: PXS/hour | maxHours: mining cap | dailyBonus | referralBonus
@@ -43,6 +45,15 @@ const B = { url: process.env.SUPABASE_B_URL, secretKey: process.env.SUPABASE_B_S
 const SUPABASE_API = A.url && A.publishableKey && A.secretKey
   ? require('./supabase-api').createSupabaseApi({ ...A, appUrl: APP_URL, rewards: B.url && B.secretKey ? B : null })
   : null;
+
+// Periodic purge of support attachments whose grace period has ended. Runs only when the Supabase backend is configured.
+if (SUPABASE_API && SUPABASE_API.purgeDueAttachments) {
+  const runPurge = () => SUPABASE_API.purgeDueAttachments()
+    .then(r => { if (r.due) console.log(`[attachments] removed ${r.removed} of ${r.due} due files`); })
+    .catch(e => console.error('[attachments] purge failed:', e.message));
+  setInterval(runPurge, 15 * 60 * 1000).unref();
+  runPurge();
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -238,12 +249,12 @@ const send = (res, code, data) => {
   res.end(JSON.stringify(data));
 };
 
-const readBody = req => new Promise((resolve, reject) => {
+const readBody = (req, max = MAX_BODY) => new Promise((resolve, reject) => {
   let raw = '', tooBig = false;
   req.on('data', c => {
     if (tooBig) return;
     raw += c;
-    if (raw.length > MAX_BODY) { tooBig = true; reject(new Error('too large')); req.resume(); }
+    if (raw.length > max) { tooBig = true; reject(new Error('too large')); req.resume(); }
   });
   req.on('end', () => {
     if (tooBig) return;
@@ -259,7 +270,7 @@ async function api(req, res, url) {
 
   let body = {};
   if (req.method === 'POST') {
-    try { body = await readBody(req); }
+    try { body = await readBody(req, String(req.url || '').startsWith('/api/support/attachments') ? ATTACH_MAX_BODY : MAX_BODY); }
     catch { return send(res, 413, { error: 'Request too large' }); }
   }
 

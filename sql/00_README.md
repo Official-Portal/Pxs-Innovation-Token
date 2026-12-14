@@ -8,6 +8,7 @@ The handover notes report that Project A already contains Auth, profiles and sup
 
 - `06_support.sql`: support tables, RLS and role-checked support functions. Apply only if those objects are not already present.
 - `08_identity_storage.sql` (in `sql/identity/`): account settings (`user_settings`, including the profile flag), the server-written `account_security_events` log, and performance fixes for RLS and foreign-key indexes. **Run after `06_support.sql`.** It depends on the support helper functions `is_support_admin()` and `support_role()` created there, so it fails if they are missing.
+- `identity/09_support_attachments.sql`: private `support-attachments` bucket (PNG/JPEG/PDF, 2 MB), attachment metadata, admin-only read, and attachment security events. Run after `08_identity_storage.sql`. A restrictive Storage policy denies browser-role access to this bucket even if broader policies are added for other buckets. Database triggers reject uploads racing with ticket resolution and atomically schedule/cancel the seven-day retention period. The server handles uploads, signed links and deletion with its secret key. JPEG/PNG EXIF and common text metadata chunks are stripped; PDF metadata is not rewritten.
 - `07_support_bootstrap.sql`: creates the initial SUPER_ADMIN for the email explicitly inserted in the script. Replace the placeholder with the owner's confirmed account email; do not leave a placeholder.
 
 ## Project B — Rewards

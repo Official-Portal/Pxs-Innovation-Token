@@ -14,7 +14,7 @@ const json = async (url, options = {}) => {
   if (!response.ok) {
     const error = new Error(data.msg || data.message || data.error_description || data.error || 'Supabase request failed');
     error.status = response.status;
-    error.code = data.error_code;
+    error.code = data.error_code || data.code || data.error || null;
     throw error;
   }
   return data;
@@ -233,6 +233,243 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
     return supportState(userId, token);
   };
 
+  // ---------- support attachments: private bucket, admin-only viewing, deletion after resolve ----------
+  const ATTACH_BUCKET = 'support-attachments';
+  const ATTACH_MAX_BYTES = 2 * 1024 * 1024; // the 1 GB free storage quota holds about 500 files at this size
+  const SIGNED_URL_SECONDS = 300;
+  const ATTACH_TYPES = {
+    'image/png': { ext: 'png', magic: [0x89, 0x50, 0x4e, 0x47] },
+    'image/jpeg': { ext: 'jpg', magic: [0xff, 0xd8, 0xff] },
+    'application/pdf': { ext: 'pdf', magic: [0x25, 0x50, 0x44, 0x46, 0x2d] }
+  };
+  const attachHits = new Map();
+  const attachLimited = userId => {
+    const now = Date.now();
+    if (attachHits.size > 10000) {
+      for (const [key, values] of attachHits) {
+        const live = values.filter(ts => now - ts < 10 * 60 * 1000);
+        if (live.length) attachHits.set(key, live);
+        else attachHits.delete(key);
+      }
+    }
+    const recent = (attachHits.get(userId) || []).filter(ts => now - ts < 10 * 60 * 1000);
+    if (recent.length >= 5) { attachHits.set(userId, recent); return true; }
+    recent.push(now);
+    attachHits.set(userId, recent);
+    return false;
+  };
+  // Keep only the base name, without paths or control characters.
+  const sanitizeFileName = raw => {
+    const name = String(raw || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    return (name || 'attachment').slice(0, 120);
+  };
+  // The file's own bytes must match the claimed type, so a renamed script cannot pass as a PDF.
+  const sniffType = (buf, claimed) => {
+    const spec = Object.prototype.hasOwnProperty.call(ATTACH_TYPES, claimed) ? ATTACH_TYPES[claimed] : null;
+    return spec && spec.magic.every((b, i) => buf[i] === b) ? claimed : null;
+  };
+
+  // Remove standard photo metadata containers that may carry GPS coordinates or device details.
+  // PNG chunks retain their original CRCs; only complete, structurally bounded chunks are copied.
+  const stripPngMetadata = buf => {
+    const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (buf.length < 20 || !buf.subarray(0, 8).equals(signature)) return null;
+    const remove = new Set(['eXIf', 'tEXt', 'zTXt', 'iTXt', 'tIME']);
+    const chunks = [buf.subarray(0, 8)];
+    let offset = 8, first = true, ended = false;
+    while (offset + 12 <= buf.length) {
+      const size = buf.readUInt32BE(offset);
+      const end = offset + 12 + size;
+      if (end > buf.length) return null;
+      const type = buf.toString('ascii', offset + 4, offset + 8);
+      if (first && (type !== 'IHDR' || size !== 13)) return null;
+      first = false;
+      if (!remove.has(type)) chunks.push(buf.subarray(offset, end));
+      offset = end;
+      if (type === 'IEND') {
+        if (size !== 0 || offset !== buf.length) return null;
+        ended = true;
+        break;
+      }
+    }
+    return ended ? Buffer.concat(chunks) : null;
+  };
+
+  // EXIF/XMP commonly live in JPEG APP1; IPTC is commonly APP13. Strip both, plus comments.
+  // The compressed image scan is retained byte-for-byte after its SOS marker.
+  const stripJpegMetadata = buf => {
+    if (buf.length < 8 || buf[0] !== 0xff || buf[1] !== 0xd8 || buf.at(-2) !== 0xff || buf.at(-1) !== 0xd9) return null;
+    const chunks = [buf.subarray(0, 2)];
+    let offset = 2, foundScan = false;
+    while (offset < buf.length) {
+      const start = offset;
+      if (buf[offset] !== 0xff) return null;
+      while (offset < buf.length && buf[offset] === 0xff) offset++;
+      if (offset >= buf.length) return null;
+      const marker = buf[offset++];
+      if (marker === 0xda) {
+        if (offset + 2 > buf.length) return null;
+        const segmentLength = buf.readUInt16BE(offset);
+        if (segmentLength < 2 || offset + segmentLength > buf.length) return null;
+        chunks.push(buf.subarray(start));
+        foundScan = true;
+        break;
+      }
+      if (marker === 0xd9) break;
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        chunks.push(buf.subarray(start, offset));
+        continue;
+      }
+      if (offset + 2 > buf.length) return null;
+      const segmentLength = buf.readUInt16BE(offset);
+      if (segmentLength < 2 || offset + segmentLength > buf.length) return null;
+      const end = offset + segmentLength;
+      if (marker !== 0xe1 && marker !== 0xed && marker !== 0xfe) chunks.push(buf.subarray(start, end));
+      offset = end;
+    }
+    return foundScan ? Buffer.concat(chunks) : null;
+  };
+
+  const sanitizeAttachmentBytes = (buf, mime) => {
+    if (mime === 'image/png') return stripPngMetadata(buf);
+    if (mime === 'image/jpeg') return stripJpegMetadata(buf);
+    return buf; // PDFs are accepted as-is; their document metadata is not rewritten.
+  };
+  const storageRequest = (method, path, { body, contentType, extra = {} } = {}) => json(`${base}/storage/v1${path}`, {
+    method,
+    headers: { ...serverKeyHeaders(secretKey), ...(contentType ? { 'Content-Type': contentType } : {}), ...extra },
+    body
+  });
+  // A retry after Storage deleted the object but a following metadata write failed
+  // returns NoSuchKey. Treat that as already removed, but do not hide NoSuchBucket.
+  const isMissingStorageObject = e => e?.status === 404 && (
+    e.code === 'NoSuchKey' || e.code === 'NotFound' ||
+    (e.code === 'not_found' && /object.*not found/i.test(e.message || ''))
+  );
+  const attachmentView = row => ({
+    id: row.id, fileName: row.file_name, mimeType: row.mime_type, sizeBytes: row.size_bytes, createdAt: row.created_at,
+    deleteAfter: row.delete_after || null, deletionRequested: Boolean(row.delete_requested_by_user)
+  });
+
+  const uploadAttachment = async (uid, token, body) => {
+    if (attachLimited(uid)) throw exposed(429, 'Too many attachments. Please wait a few minutes and try again.');
+    const state = await supportState(uid, token);
+    if (!state.conversation || state.conversation.status === 'resolved') {
+      throw exposed(400, 'Send a message first, then attach a file to your open conversation.');
+    }
+    const raw = String(body.dataBase64 ?? '');
+    if (raw.length > Math.ceil(ATTACH_MAX_BYTES * 4 / 3) + 4) throw exposed(413, 'That file is larger than 2 MB.');
+    if (!raw || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(raw)) {
+      throw exposed(400, 'The uploaded file could not be read. Please try again.');
+    }
+    const original = Buffer.from(raw, 'base64');
+    if (!original.length) throw exposed(400, 'The file is empty.');
+    if (original.length > ATTACH_MAX_BYTES) throw exposed(413, 'That file is larger than 2 MB.');
+    const mime = sniffType(original, String(body.mimeType ?? ''));
+    if (!mime) throw exposed(400, 'Only PNG, JPEG, or PDF files are accepted, and the file contents must match the type.');
+    const buf = sanitizeAttachmentBytes(original, mime);
+    if (!buf || !buf.length) throw exposed(400, 'The image file is malformed or could not be safely processed.');
+    if (buf.length > ATTACH_MAX_BYTES) throw exposed(413, 'That file is larger than 2 MB.');
+    const existing = await rest('support_attachments', `?uploader_id=eq.${uid}&status=eq.active&select=id&limit=20`);
+    if (existing.length >= 20) throw exposed(429, 'You have reached your 20 active attachment limit.');
+    const fileName = sanitizeFileName(body.fileName);
+    const id = crypto.randomUUID();
+    const path = `${uid}/${state.conversation.id}/${id}.${ATTACH_TYPES[mime].ext}`;
+    await storageRequest('POST', `/object/${ATTACH_BUCKET}/${path}`, { body: buf, contentType: mime, extra: { 'x-upsert': 'false' } });
+    try {
+      await adminPost('support_attachments', {
+        id, conversation_id: state.conversation.id, uploader_id: uid, storage_path: path,
+        file_name: fileName, mime_type: mime, size_bytes: buf.length, status: 'active'
+      });
+    } catch (e) {
+      // Delete the object if metadata recording fails; queue it if Storage is temporarily unavailable.
+      try {
+        await storageRequest('DELETE', `/object/${ATTACH_BUCKET}`, { body: JSON.stringify({ prefixes: [path] }) });
+      } catch (cleanupError) {
+        if (!isMissingStorageObject(cleanupError)) {
+          await adminPost('support_attachment_cleanup_queue', { storage_path: path, uploader_id: uid })
+            .catch(queueError => console.error('[attachments] orphan cleanup could not be queued:', queueError.message));
+          console.error('[attachments] immediate orphan cleanup failed:', cleanupError.message);
+        }
+      }
+      throw e;
+    }
+    logEvent(uid, 'attachment_uploaded', { mime_type: mime, size_bytes: buf.length });
+    return { attachment: { ...attachmentView({ id, file_name: fileName, mime_type: mime, size_bytes: buf.length, created_at: new Date().toISOString() }) } };
+  };
+
+  const listUserAttachments = async uid => {
+    // Include the user's active files from all conversations, not only the latest ticket,
+    // so an earlier attachment can still be reviewed for an early-deletion request.
+    const rows = await rest('support_attachments', `?uploader_id=eq.${uid}&status=eq.active&select=id,file_name,mime_type,size_bytes,created_at,delete_after,delete_requested_by_user&order=created_at.asc&limit=50`);
+    return { attachments: rows.map(attachmentView) };
+  };
+
+  // Users may ask for early deletion of their own file. The server purge runs every 15 minutes.
+  const requestOwnDelete = async (uid, id) => {
+    if (!UUID.test(id)) throw exposed(404, 'Attachment not found');
+    const rows = await rest('support_attachments', `?id=eq.${id}&uploader_id=eq.${uid}&status=eq.active&select=id,delete_requested_by_user&limit=1`);
+    if (!rows.length) throw exposed(404, 'Attachment not found');
+    if (rows[0].delete_requested_by_user) return { ok: true, note: 'Deletion is already requested and is awaiting cleanup.' };
+    await adminPatch('support_attachments', `?id=eq.${id}`, { delete_after: new Date().toISOString(), delete_requested_by_user: true });
+    logEvent(uid, 'attachment_delete_requested', { requested_by_user: true });
+    return { ok: true, note: 'Deletion is queued. It should be removed within 15 minutes while the app server is running.' };
+  };
+
+  const listConversationAttachments = async convId => {
+    const rows = await rest('support_attachments', `?conversation_id=eq.${convId}&status=eq.active&select=id,file_name,mime_type,size_bytes,created_at,delete_after&order=created_at.asc&limit=200`);
+    return { attachments: rows.map(attachmentView) };
+  };
+
+  // Admin-only: a short-lived signed link. The file itself is never public.
+  const adminAttachmentLink = async (adminId, id) => {
+    if (!UUID.test(id)) throw exposed(404, 'Attachment not found');
+    const rows = await rest('support_attachments', `?id=eq.${id}&status=eq.active&select=storage_path&limit=1`);
+    if (!rows.length) throw exposed(404, 'Attachment not found');
+    const signed = await storageRequest('POST', `/object/sign/${ATTACH_BUCKET}/${rows[0].storage_path}`, { body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS }) });
+    logEvent(adminId, 'attachment_viewed', { attachment_id: id });
+    return { url: `${base}/storage/v1${signed.signedURL}`, expiresIn: SIGNED_URL_SECONDS };
+  };
+
+  const purgeDueAttachments = async (now = new Date()) => {
+    const due = await rest('support_attachments',
+      `?status=eq.active&delete_after=lte.${encodeURIComponent(now.toISOString())}&select=id,storage_path,uploader_id&limit=200`);
+    const orphaned = await rest('support_attachment_cleanup_queue',
+      '?select=storage_path,uploader_id&order=created_at.asc&limit=200');
+    let removed = 0;
+    for (const row of due) {
+      try {
+        try {
+          await storageRequest('DELETE', `/object/${ATTACH_BUCKET}`, { body: JSON.stringify({ prefixes: [row.storage_path] }) });
+        } catch (e) {
+          if (!isMissingStorageObject(e)) throw e;
+        }
+        await adminPatch('support_attachments', `?id=eq.${row.id}`, { status: 'deleted', deleted_at: now.toISOString() });
+        logEvent(row.uploader_id, 'attachment_deleted', { automatic: true });
+        removed++;
+      } catch (e) {
+        console.error('[attachments] could not remove one file:', e.message);
+      }
+    }
+    for (const row of orphaned) {
+      try {
+        try {
+          await storageRequest('DELETE', `/object/${ATTACH_BUCKET}`, { body: JSON.stringify({ prefixes: [row.storage_path] }) });
+        } catch (e) {
+          if (!isMissingStorageObject(e)) throw e;
+        }
+        await json(`${base}/rest/v1/support_attachment_cleanup_queue?storage_path=eq.${encodeURIComponent(row.storage_path)}`, {
+          method: 'DELETE', headers: adminHeaders()
+        });
+        if (row.uploader_id) logEvent(row.uploader_id, 'attachment_deleted', { automatic: true, orphan_cleanup: true });
+        removed++;
+      } catch (e) {
+        console.error('[attachments] could not clean an orphaned file:', e.message);
+      }
+    }
+    return { due: due.length + orphaned.length, removed };
+  };
+
   const adminRoleOf = async token => {
     const rows = await userRest('support_admin_roles', '?select=role&limit=1', token);
     return rows[0]?.role || null;
@@ -262,6 +499,10 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
       return response(res, 200, await callRpc('support_admin_revoke', token, { p_email: email }));
     }
 
+    const listM = path.match(/^\/api\/admin\/support\/conversations\/([0-9a-f-]{36})\/attachments$/i);
+    if (method === 'GET' && listM && UUID.test(listM[1])) return response(res, 200, await listConversationAttachments(listM[1]));
+    const linkM = path.match(/^\/api\/admin\/support\/attachments\/([0-9a-f-]{36})\/link$/i);
+    if (method === 'POST' && linkM && UUID.test(linkM[1])) return response(res, 200, await adminAttachmentLink(uid, linkM[1]));
     const m = path.match(/^\/api\/admin\/support\/conversations\/([0-9a-f-]{36})(?:\/(reply|note|assign|priority|status|read))?$/i);
     if (!m || !UUID.test(m[1])) return response(res, 404, { error: 'Not found' });
     const convId = m[1];
@@ -288,7 +529,9 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
       return response(res, 200, await callRpc('support_admin_set_priority', token, { p_conversation: convId, p_priority: String(body.priority ?? '') }));
     }
     if (action === 'status') {
-      return response(res, 200, await callRpc('support_admin_set_status', token, { p_conversation: convId, p_status: String(body.status ?? '') }));
+      const status = String(body.status ?? '');
+      // Retention is scheduled atomically by a database trigger in the same transaction as this RPC.
+      return response(res, 200, await callRpc('support_admin_set_status', token, { p_conversation: convId, p_status: status }));
     }
     if (action === 'read') {
       await callRpc('support_admin_mark_read', token, { p_conversation: convId });
@@ -301,6 +544,10 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
     const path = url.pathname;
     const method = req.method;
     const uid = authUser.id;
+    if (method === 'POST' && path === '/api/support/attachments') return response(res, 200, await uploadAttachment(uid, token, body));
+    if (method === 'GET' && path === '/api/support/attachments') return response(res, 200, await listUserAttachments(uid));
+    const delM = path.match(/^\/api\/support\/attachments\/([0-9a-f-]{36})\/delete$/i);
+    if (method === 'POST' && delM) return response(res, 200, await requestOwnDelete(uid, delM[1]));
     if (method === 'GET' && path === '/api/support/state') return response(res, 200, await supportState(uid, token));
     if (method === 'POST' && path === '/api/support/message') return response(res, 200, await postSupportMessage(uid, token, body.text));
     if (method === 'POST' && path === '/api/support/human') return response(res, 200, await requestHuman(uid, token));
@@ -318,7 +565,7 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
     return response(res, 404, { error: 'Not found' });
   };
 
-  return async (req, res, url, body, token) => {
+  const handler = async (req, res, url, body, token) => {
     const route = `${req.method} ${url.pathname}`;
     try {
       if (route === 'POST /api/register') {
@@ -484,5 +731,7 @@ const createSupabaseApi = ({ url, publishableKey, secretKey, appUrl, rewards }) 
       return response(res, 500, { error: 'Server error' });
     }
   };
+  handler.purgeDueAttachments = purgeDueAttachments;
+  return handler;
 };
 module.exports = { createSupabaseApi };

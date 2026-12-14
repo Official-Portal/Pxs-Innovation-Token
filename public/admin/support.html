@@ -223,6 +223,36 @@ async function openConversation(id, quiet = false) {
     el('p', { class: 'alert', id: 'alert' })
   );
   if (!quiet) thread.scrollTop = thread.scrollHeight;
+  loadAttachments(id);
+}
+
+// Attachments are listed for staff only. Opening one requests a link that expires in 5 minutes.
+async function loadAttachments(id) {
+  const box = el('div', { class: 'section', id: 'attachments' }, [el('h2', { text: 'Attachments' })]);
+  $('detail').append(box);
+  try {
+    const d = await api('/admin/support/conversations/' + id + '/attachments');
+    if (!d.attachments.length) { box.append(el('p', { class: 'muted', text: 'No attachments.' })); return; }
+    d.attachments.forEach(a => box.append(el('div', { class: 'row' }, [
+      el('span', { text: a.fileName + ' · ' + a.mimeType + ' · ' + Math.max(1, Math.round(a.sizeBytes / 1024)) + ' KB' + (a.deletionRequested ? ' · user requested deletion' : (a.deleteAfter ? ' · scheduled deletion ' + fmt(a.deleteAfter) : '')) }),
+      el('button', { class: 'ghost', type: 'button', text: 'Open (5 min link)', on: { click: () => openAttachment(a.id) } })
+    ])));
+  } catch (e) { box.append(el('p', { class: 'alert', text: e.message })); }
+}
+
+async function openAttachment(id) {
+  // Open the tab synchronously during the button click; browsers may block a popup opened after await.
+  const popup = window.open('about:blank', '_blank');
+  if (!popup) { note('Your browser blocked the file tab. Allow pop-ups for this site and try again.'); return; }
+  try {
+    const d = await api('/admin/support/attachments/' + id + '/link', {});
+    if (popup.closed) return;
+    popup.opener = null;
+    popup.location.replace(d.url);
+  } catch (e) {
+    if (!popup.closed) popup.close();
+    note(e.message);
+  }
 }
 
 async function act(id, action, body) {
