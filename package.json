@@ -2,7 +2,7 @@
   "name": "pxs-coin",
   "version": "1.2.0",
   "private": true,
-  "description": "PXS Coin pre-launch rewards with Supabase Auth and PostgreSQL",
+  "description": "PXS Innovation Token pre-launch rewards with Supabase Auth and PostgreSQL",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

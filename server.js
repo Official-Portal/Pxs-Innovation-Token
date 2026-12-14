@@ -1,4 +1,4 @@
-// PXS Coin backend. Requires Node 22.13+ (built-in SQLite). No npm install needed.
+// PXS Innovation Token backend. Requires Node 22.13+ (built-in SQLite). No npm install needed.
 // Run: node server.js  ->  http://localhost:3000
 const http = require('http');
 const fs = require('fs');
@@ -218,7 +218,7 @@ const sendMail = (to, subject, text) => {
 };
 const sendVerification = u => {
   const raw = makeAuthToken(u.username, 'verify', VERIFY_TTL);
-  sendMail(u.email, 'Verify your PXS Coin email',
+  sendMail(u.email, 'Verify your PXS Innovation Token email',
     `Confirm your email to unlock referral rewards:\n${APP_URL}/?verify=${raw}\n\nThis link expires in 24 hours.`);
 };
 
@@ -339,7 +339,7 @@ async function api(req, res, url) {
     const u = email ? toUser(q.userByEmail.get(email)) : null;
     if (u && !throttled('forgot:' + u.username, RESEND_COOLDOWN)) {
       const raw = makeAuthToken(u.username, 'reset', RESET_TTL);
-      sendMail(u.email, 'Reset your PXS Coin password',
+      sendMail(u.email, 'Reset your PXS Innovation Token password',
         `Reset your password here (valid 1 hour):\n${APP_URL}/?reset=${raw}\n\nIf you did not request this, ignore this email.`);
     }
     return send(res, 200, { ok: true });
@@ -437,6 +437,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, () => console.log(`PXS Coin running at http://localhost:${PORT}`));
+  server.listen(PORT, () => console.log(`PXS Innovation Token running at http://localhost:${PORT}`));
 }
 module.exports = { server };
