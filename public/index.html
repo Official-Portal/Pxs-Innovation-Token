@@ -623,6 +623,14 @@ body.help-tab .fab-human{display:none}
   #page .card,#page .btn-green,#page .btn-blue,#page button{transition:none!important}
   #page button:active{transform:none}
 }
+/* Help & Support layout fixes: the chat card fills its column; badge, buttons and chat stay inside the card. */
+.page-narrow>*{min-width:0;width:100%;max-width:100%;justify-self:stretch}
+.support-card{width:100%;box-sizing:border-box;justify-self:stretch;overflow:hidden;background:var(--surface-1)}
+.support-card .row{flex-wrap:wrap;row-gap:10px;width:100%}
+.support-card .sim{white-space:nowrap;flex:0 0 auto;margin-left:auto}
+.support-card .human-btn{width:100%;max-width:100%;box-sizing:border-box}
+.support-card .chat-log{background:transparent;max-width:100%;box-sizing:border-box}
+.support-card .chat-form{width:100%;box-sizing:border-box}
 </style>
 </head>
 <body>
