@@ -466,6 +466,7 @@ h1,h2,h3{font-weight:700;letter-spacing:-.02em}
 .wp-table-wrap{overflow-x:auto;margin:6px 0 16px;border:1px solid rgba(255,255,255,.08);border-radius:14px}
 .wp-table{width:100%;border-collapse:collapse;font-size:14px;min-width:420px}
 .wp-table th,.wp-table td{padding:10px 12px;text-align:left;border-bottom:1px solid rgba(255,255,255,.06)}
+@media (max-width:640px){.wp-table{min-width:0}.wp-table th,.wp-table td{padding:9px 10px;white-space:normal;word-break:break-word;vertical-align:top}}
 .wp-table th{color:var(--muted);font-weight:600;background:rgba(255,255,255,.03)}
 .flag-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;margin-top:12px}
 .flag-opt{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 8px;border-radius:16px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;transition:border-color .2s,background .2s}
@@ -515,6 +516,18 @@ h1,h2,h3{font-weight:700;letter-spacing:-.02em}
 .w-balance{display:flex;align-items:baseline;gap:10px;font-size:46px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1}
 .w-unit{font-size:18px;color:#8ff5a8;font-weight:700}
 .w-hero-side{border-left:1px solid rgba(255,255,255,.08);padding-left:18px}
+.w-hero{position:relative;overflow:hidden;isolation:isolate}
+.w-hero .vslot{position:absolute;inset:0;z-index:0;pointer-events:none}
+.w-hero .vslot video{width:100%;height:100%;object-fit:cover;opacity:.6;-webkit-mask-image:none;mask-image:none}
+.w-hero .vslot::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(7,14,24,.96) 0%,rgba(7,14,24,.72) 50%,rgba(7,14,24,.4) 100%)}
+.w-hero>.w-hero-main,.w-hero>.w-hero-side,.w-hero>.w-disclaimer{position:relative;z-index:1}
+@media (max-width:640px){
+  .w-hero .vslot{top:0;bottom:auto;height:170px}
+  .w-hero .vslot video{height:170px}
+  .w-hero .vslot::after{background:linear-gradient(180deg,rgba(7,14,24,.2),rgba(7,14,24,.96) 170px)}
+  .w-hero>.w-hero-main{padding-top:110px}
+}
+@media (prefers-reduced-motion:reduce){.w-hero .vslot video{display:none}}
 .w-date{font-size:18px;font-weight:700;margin-top:6px}
 .w-disclaimer{grid-column:1/-1;margin:0;color:var(--muted);font-size:12px;border-top:1px solid rgba(255,255,255,.06);padding-top:12px}
 .w-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
@@ -1226,6 +1239,7 @@ setInterval(simTick, 1200);
 const VIEWS = {
   home: () => `
     <section class="card w-hero">
+      <div class="vslot" id="vslot" aria-hidden="true"></div>
       <div class="w-hero-main">
         <div class="label">My Wallet</div>
         <p class="sub w-sub">Pre-launch reward balance</p>
