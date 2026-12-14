@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const config = require('../config');
 
 const root = path.join(__dirname, '..');
 
@@ -38,4 +39,11 @@ test('documentation avoids stale launch, schema, environment, and wallet claims'
   assert.doesNotMatch(text, /SUPABASE_URL/);
   assert.doesNotMatch(text, /fully working (?:wallet|token|blockchain)/i);
   assert.match(text, /not a cryptocurrency wallet/i);
+});
+
+test('config launch date matches the rewards schema default', () => {
+  const schema = fs.readFileSync(path.join(root, 'sql', 'rewards', '01_rewards_schema.sql'), 'utf8');
+  const match = schema.match(/launch_date\s+date\s+not null default '(\d{4}-\d{2}-\d{2})'/i);
+  assert.ok(match, 'reward_config launch_date default exists');
+  assert.equal(config.launchDate, match[1]);
 });

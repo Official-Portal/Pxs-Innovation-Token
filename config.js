@@ -1,5 +1,5 @@
 // Single source of reward settings. Both backend modes read from here.
-// Keep these in sync with the reward_config row in sql/01_tables.sql.
+// Keep these in sync with the reward_config row in sql/rewards/01_rewards_schema.sql.
 module.exports = Object.freeze({
   rate: 2,              // PXS per hour of mining
   maxHours: 24,         // a mining session collects at most this many hours
