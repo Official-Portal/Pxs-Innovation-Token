@@ -36,3 +36,8 @@ test('phones wrap long table text instead of scrolling the spec table sideways',
 test('the hero video file is shipped with the app', () => {
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'assets', 'hero-loop.mp4')));
 });
+
+test('the design layer keeps keyboard focus visible and turns off motion for reduced-motion users', () => {
+  assert.match(html, /#page button:focus-visible,#page a:focus-visible,#page input:focus-visible\{/);
+  assert.match(html, /@media \(prefers-reduced-motion:reduce\)\{\s*#page \.card,#page \.btn-green,#page \.btn-blue,#page button\{transition:none!important\}/);
+});
