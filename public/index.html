@@ -918,9 +918,11 @@ function chatShell() {
     <div class="chat-cats" id="chatCats"></div>
     <form class="chat-form" onsubmit="sendChat(event)">
       <input id="chatInput" maxlength="1000" placeholder="Type your question" aria-label="Type your question">
+      <label class="btn-blue chat-attach" title="Attach a PNG, JPEG or PDF (2 MB max)">Attach<input id="chatFile" type="file" accept="image/png,image/jpeg,application/pdf" hidden onchange="attachChat(this)"></label>
       <button class="btn-green" type="submit">Send</button>
     </form>
     <p class="sub chat-note" id="chatNote"></p>
+    <div class="chat-attachments" id="chatAttachments" aria-live="polite"></div>
   </section>`;
 }
 function appendBubble(log, who, text) {
@@ -979,12 +981,75 @@ function sendChat(e) {
   input.value = '';
   return chatRequest('/support/message', { text });
 }
+// Attachments are checked on the server (type, bytes, size, rate). The file is kept privately and removed 7 days after the ticket is resolved.
+async function attachChat(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  chatEl('chatNote').textContent = '';
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) { chatEl('chatNote').textContent = 'That file is larger than 2 MB.'; return; }
+  try {
+    const dataBase64 = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1] || '');
+      r.onerror = () => reject(new Error('Could not read that file.'));
+      r.readAsDataURL(file);
+    });
+    const d = await api('/support/attachments', { fileName: file.name, mimeType: file.type, dataBase64 });
+    chatEl('chatNote').textContent = 'Attached ' + d.attachment.fileName + '. Only support staff can open it.';
+    await loadUserAttachments();
+  } catch (e) { chatEl('chatNote').textContent = e.message || 'Upload failed. Please try again.'; }
+}
+async function loadUserAttachments() {
+  const box = chatEl('chatAttachments');
+  if (!box) return;
+  try {
+    const d = await api('/support/attachments');
+    box.replaceChildren();
+    if (!d.attachments.length) return;
+    const heading = document.createElement('p');
+    heading.className = 'sub';
+    heading.textContent = 'Your attachments (only support staff can open the files):';
+    box.append(heading);
+    d.attachments.forEach(a => {
+      const row = document.createElement('div');
+      row.className = 'row chat-attachment-row';
+      const label = document.createElement('span');
+      label.textContent = a.fileName + ' · ' + Math.max(1, Math.round(a.sizeBytes / 1024)) + ' KB';
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn-blue';
+      if (a.deletionRequested) {
+        label.textContent += ' · deletion requested; cleanup pending';
+        del.textContent = 'Deletion requested';
+        del.disabled = true;
+        del.setAttribute('aria-label', 'Deletion requested; cleanup is pending');
+      } else {
+        del.textContent = 'Request deletion';
+        del.addEventListener('click', () => requestAttachmentDeletion(a.id));
+      }
+      if (a.deleteAfter && !a.deletionRequested) {
+        label.textContent += ' · scheduled for deletion ' + fmt(a.deleteAfter);
+      }
+      row.append(label, del);
+      box.append(row);
+    });
+  } catch { /* Keep the chat usable if the metadata list is temporarily unavailable. */ }
+}
+async function requestAttachmentDeletion(id) {
+  try {
+    const d = await api('/support/attachments/' + id + '/delete', {});
+    chatEl('chatNote').textContent = d.note || 'Deletion requested.';
+    await loadUserAttachments();
+  } catch (e) { chatEl('chatNote').textContent = e.message || 'Could not request deletion.'; }
+}
 function requestHuman() { return chatRequest('/support/human', {}); }
 async function loadChat() {
   if (!chatEl('supportCard')) return;
   try {
     renderChat(await api('/support/state'));
     api('/support/read', {}).catch(() => {});
+    await loadUserAttachments();
   } catch (e) {
     chatEl('chatStatus').textContent = 'Live support is unavailable right now.';
     chatEl('chatNote').textContent = e.message || '';
@@ -1182,7 +1247,7 @@ function tick() {
   set('left', el => { el.textContent = S.user.miningSince ? hms(timeLeftSec()) : '--:--:--'; });
   set('cd', el => { el.textContent = countdownText(); });
   // Re-render once the daily bonus becomes ready, so the button enables without a reload.
-  // Record the state before re-rendering: show() calls tick() again.
+  // Record the state before re-rendering: show() calls tick() again, and without this the loop never ends.
   const ready = dailyState().ready;
   if (['home', 'rewards'].includes(S.tab) && ready !== S.lastReady) {
     S.lastReady = ready;
