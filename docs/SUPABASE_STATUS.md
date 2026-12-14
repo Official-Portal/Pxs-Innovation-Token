@@ -9,6 +9,10 @@ This file records the dual-project layout described by the project handover. It 
 
 See `DUAL_SUPABASE_MIGRATION.md` for the reported project references and `README.md` for the current SQL instructions.
 
+## Removed preview
+
+The obsolete single-file preview was removed because it no longer matches the current app. Use `public/index.html` for the current frontend.
+
 ## What the handover documentation reports
 
 - Project A's legacy reward tables/functions were removed after recorded zero-row checks.
