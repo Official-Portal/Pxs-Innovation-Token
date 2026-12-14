@@ -1165,8 +1165,13 @@ function tick() {
   set('pct', el => { el.textContent = Math.floor(pctMined()) + '%'; });
   set('left', el => { el.textContent = S.user.miningSince ? hms(timeLeftSec()) : '--:--:--'; });
   set('cd', el => { el.textContent = countdownText(); });
-  // Re-render once the daily bonus becomes ready, so the button enables without a reload
-  if (['home', 'rewards'].includes(S.tab) && dailyState().ready !== S.lastReady) show(S.tab);
+  // Re-render once the daily bonus becomes ready, so the button enables without a reload.
+  // Record the state before re-rendering: show() calls tick() again.
+  const ready = dailyState().ready;
+  if (['home', 'rewards'].includes(S.tab) && ready !== S.lastReady) {
+    S.lastReady = ready;
+    show(S.tab);
+  }
 }
 setInterval(tick, 1000);
 
