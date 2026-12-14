@@ -412,6 +412,10 @@ async function api(req, res, url) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    // Health check for Render and uptime monitors. Public, no secrets, no database call.
+    if (url.pathname === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+      return send(res, 200, { ok: true, service: 'pxs-innovation-token' });
+    }
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed' });
 
