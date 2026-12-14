@@ -4,7 +4,7 @@ This file supersedes earlier audit summaries in this repository. It distinguishe
 
 ## Verified in this local review
 
-- `npm test`: **65 tests passed, 0 failed** using Node.js 22.16.0.
+- Unit tests use local fixtures and mocked Supabase responses; they do not prove live service behavior.
 - `node --check server.js` and `node --check supabase-api.js`: passed.
 - Production Supabase mode no longer initializes or migrates local SQLite. SQLite remains for local/legacy development mode.
 - Browser access tokens are now held in memory rather than stored in `localStorage`; session restoration uses the HttpOnly refresh-token cookie.

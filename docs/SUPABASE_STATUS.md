@@ -17,9 +17,9 @@ The obsolete single-file preview was removed because it no longer matches the cu
 
 - Project A's legacy reward tables/functions were removed after recorded zero-row checks.
 - Project B has the rewards schema, functions and server-only access controls.
-- Project B's wallet-summary function was reportedly added and applied.
+- Project B's wallet-summary function was reportedly added and applied. Its migration is present in this repository; its current live application state is not verified here.
 
-These claims must be rechecked against live Supabase before production changes. In the current ZIP, the wallet-summary function migration was missing even though the documentation referenced it. `sql/rewards/04_wallet_summary.sql` has now been added to this reviewed copy.
+These claims must be rechecked against the actual staging projects before production changes. Repository files do not prove that a migration was applied to a hosted database.
 
 ## Required live checks
 
@@ -33,3 +33,8 @@ These claims must be rechecked against live Supabase before production changes. 
 8. Verify email delivery using configured production SMTP.
 
 Do not read, print or copy secret key values as part of routine verification. Check only that the server has the required environment variables and can authenticate to each intended project.
+
+## Open decisions
+
+- **Product name:** Options are to keep “PXS Coin” or use “PXS” with “pre-launch rewards” as the descriptor. Recommendation: keep the current wording provisional and get owner/legal approval before public launch; do not imply an issued token.
+- **Launch date:** The current config and rewards schema both use `2027-03-27`. Confirm whether that date is final or should be changed; recommendation: retain the synchronized current date until the owner decides.
