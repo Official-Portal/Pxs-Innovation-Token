@@ -733,6 +733,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const hours = u => (u.miningSince ? Math.min((Date.now() - u.miningSince) / 36e5, S.config.maxHours) : 0);
 const total = () => S.user.balance + hours(S.user) * S.config.rate;
+// The uncredited session amount only. It is never added to the balance until the user stops and collects.
+const pending = () => hours(S.user) * S.config.rate;
 const fmt3 = n => Number(n).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const hms = s => { s = Math.max(0, Math.floor(s)); return [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map(v => String(v).padStart(2, '0')).join(':'); };
 const pctMined = () => (S.user.miningSince ? hours(S.user) / S.config.maxHours * 100 : 0);
@@ -1189,7 +1191,7 @@ async function loadTransactions() {
       const tr = document.createElement('tr');
       const cells = [
         new Date(t.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
-        t.type, '+' + f(t.amount) + ' PXS', t.status, t.reference
+        t.type, '+' + fmt3(t.amount) + ' PXS', t.status, t.reference
       ];
       cells.forEach(text => { const td = document.createElement('td'); td.textContent = text; tr.append(td); });
       return tr;
@@ -1315,7 +1317,7 @@ addEventListener('offline', netPill);
 function tick() {
   if (!S.user) return;
   const set = (id, fn) => { const el = $(id); if (el) fn(el); };
-  set('live', el => { el.textContent = fmt3(total()); });
+  set('live', el => { el.textContent = fmt3(pending()); });
   set('arc', el => { el.style.strokeDashoffset = 2 * Math.PI * 52 * (1 - hours(S.user) / S.config.maxHours); });
   set('pct', el => { el.textContent = Math.floor(pctMined()) + '%'; });
   set('left', el => { el.textContent = S.user.miningSince ? hms(timeLeftSec()) : '--:--:--'; });
@@ -1467,9 +1469,9 @@ const VIEWS = {
             <div class="node-ring-c"><b id="pct">${Math.floor(pctMined())}%</b><small>Mining progress</small></div>
           </div>
           <div class="node-readout">
-            <div class="label">Collected this session</div>
-            <div class="big"><span id="live">${fmt3(total())}</span><span class="unit"> PXS</span></div>
-            <div class="sub">${on ? 'Live estimate. Final when you stop mining.' : 'Ready to start.'}</div>
+            <div class="label">Pending this session</div>
+            <div class="big"><span id="live">${fmt3(pending())}</span><span class="unit"> PXS</span></div>
+            <div class="sub">${on ? 'Not credited yet. Stop & collect to add it to your balance.' : 'Ready to start.'}</div>
             <div class="node-hash"><span class="label">Hash rate</span><b id="hashv">${on ? SIM.hash.toFixed(1) : '0.0'}</b><small>KH/s</small><span class="sim">Simulated</span></div>
           </div>
         </div>
@@ -1677,11 +1679,11 @@ const VIEWS = {
     <h1 class="page-title">Mining Statistics</h1>
     <div class="page-narrow">
       <section class="card">
-        <div class="row"><span class="label">Current session</span>
+        <div class="row"><span class="label">Pending this session</span>
           <span class="pill ${on ? '' : 'off'}"><i class="dot"></i>${on ? 'Mining' : 'Idle'}</span>
         </div>
-        <div class="value" style="margin-top:8px">${on ? fmt3(total()) : '0.000'}<span class="unit"> PXS</span></div>
-        <p class="sub">${on ? 'Live estimate. Your reward is final when you stop mining.' : 'Start mining from the Mining screen.'}</p>
+        <div class="value" style="margin-top:8px">${on ? fmt3(pending()) : '0.000'}<span class="unit"> PXS</span></div>
+        <p class="sub">${on ? 'Not credited yet. Stop & collect to add it to your balance.' : 'Start mining from the Mining screen.'}</p>
       </section>
       <section class="card">
         <div class="item"><span class="sub">Reward rate</span><b>${S.config.rate} PXS / hour</b></div>
